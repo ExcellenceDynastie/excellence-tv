@@ -10,5 +10,10 @@
     "pay": "",
     "contact": ""
   },
-  "licenceApi": ""
+  "licenceApi": "",
+  "update": {
+    "latest": "1.0.0",
+    "min": "",
+    "notes": ""
+  }
 }
