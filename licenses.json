@@ -1,12 +1,14 @@
 {
- "v": 2,
- "updated": "2026-10-26T12:06:50.114Z",
+ "v": 3,
+ "updated": "2026-12-01T14:25:03.120Z",
  "licences": {
   "9a9880e9bc8375a7a5e3c269ea6492186138e283ea1b393bb660c7acce8c6d41": {
    "state": "active",
    "kind": "gift",
    "until": null,
-   "seats": 3
+   "seats": 3,
+   "issued": 1796135103122,
+   "sig": "2hP5rlSsMmxpYyuBLQKhYISk3yCEZjwKep24jkfxieRMH-u1-AhyIa1WGwlMPI1elf1yjw68VIn97h4vZ7yJBw"
   }
  }
 }

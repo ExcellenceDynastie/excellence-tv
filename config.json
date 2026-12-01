@@ -3,14 +3,14 @@
   "opensubtitlesKey": "V1OnApSXJsB8RxtO07cDq2GuHxAoB0F2",
   "tmdbKey": "",
   "offer": {
-    "price": "1,99 € / mois",
+    "price": "5,99 € / mois",
     "paypal": "",
     "iban": "",
     "wero": "",
     "pay": "",
     "contact": ""
   },
-  "licenceApi": "",
+  "licenceApi": "https://excellence-tv-licences.excellence-tv.workers.dev",
   "update": {
     "latest": "1.0.0",
     "min": "",
