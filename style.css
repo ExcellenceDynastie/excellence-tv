@@ -338,3 +338,23 @@ details[open] summary::after { content: "–"; }
 @media (min-width: 560px) {
   .app { padding-top: 32px; }
 }
+
+/* Points */
+.gain {
+  min-width: 42px; text-align: center; font-weight: 800; font-variant-numeric: tabular-nums;
+  padding: 3px 8px; border-radius: 10px; background: var(--green); color: #fff; border: 2px solid var(--ink);
+}
+.gain.zero { background: var(--soft); color: var(--muted); border-color: var(--muted); }
+.scores li { gap: 10px; padding: 8px 0; }
+.rank { width: 22px; text-align: center; font-weight: 800; color: var(--muted); flex: none; font-variant-numeric: tabular-nums; }
+.score { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.podium { display: grid; grid-template-columns: 1fr 1.2fr 1fr; align-items: end; gap: 10px; margin-bottom: 18px; }
+.podium-step {
+  display: flex; flex-direction: column; align-items: center; gap: 6px; text-align: center;
+  background: var(--card); border: var(--border); border-radius: var(--radius) var(--radius) 0 0;
+  padding: 14px 8px 12px; min-width: 0;
+}
+.podium-step .pname { max-width: 100%; }
+.podium-step.step-1 { order: 2; background: var(--yellow); padding-bottom: 28px; }
+.podium-step.step-2 { order: 1; }
+.podium-step.step-3 { order: 3; padding-bottom: 6px; }

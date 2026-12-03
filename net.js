@@ -5,7 +5,7 @@ window.Net = (function () {
   const BROKERS = params.get("broker")
     ? [params.get("broker")]
     : ["wss://broker.emqx.io:8084/mqtt", "wss://broker.hivemq.com:8884/mqtt"];
-  const PREFIX = "ucv-fr-r1";
+  const PREFIX = "ucv-fr-r2";
 
   function topic(code, ...rest) {
     return [PREFIX, code, ...rest].join("/");

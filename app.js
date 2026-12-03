@@ -38,7 +38,7 @@
   let nonce = Date.now();
   let pending = [];
   let lastNotice = 0;
-  let ui = { voteConfirm: false, revealWord: false, seenGame: 0 };
+  let ui = { voteConfirm: false, finishConfirm: false, revealWord: false, seenDeal: 0 };
 
   function parseHash() {
     const m = location.hash.replace("#", "").toUpperCase().match(/^([A-Z]{4})(?:\.(\d))?$/);
@@ -47,7 +47,9 @@
 
   function shareUrl() {
     const suffix = room.broker ? "." + room.broker : "";
-    return location.origin + location.pathname + location.search + "#" + room.code + suffix;
+    // Quand le jeu tourne dans une iframe d'hébergeur, l'adresse publique est celle de la page parente.
+    const base = window.UCV_PUBLIC_URL || location.origin + location.pathname + location.search;
+    return base + "#" + room.code + suffix;
   }
 
   function hostKey(code) { return "ucv:host:" + code; }
@@ -89,7 +91,7 @@
       const w = r.engine.wordFor(p.id);
       const key = r.engine.secret.keys[p.id];
       if (!w || !key) continue;
-      const stamp = w.game + ":" + key;
+      const stamp = w.deal + ":" + key;
       if (r.sentWords[p.id] === stamp) continue;
       r.sentWords[p.id] = stamp;
       if (p.id === me.id) r.word = w;
@@ -278,8 +280,8 @@
           <div class="rules">
             <p>Tout le monde reçoit le même mot secret, sauf les <strong>undercovers</strong> qui ont un mot proche, et <strong>Mr White</strong> qui n'a rien du tout et doit improviser.</p>
             <p>Chacun son tour, donne un indice sur ton mot. Pas trop précis, sinon les imposteurs devinent ; pas trop vague, sinon on te soupçonne.</p>
-            <p>Puis tout le monde vote. Le vote dure tant que chacun n'a pas voté. Le joueur le plus désigné est éliminé et son rôle est révélé.</p>
-            <p>Mr White éliminé peut encore gagner en devinant le mot des civils. Les civils gagnent quand tous les imposteurs sont dehors ; les imposteurs gagnent s'il ne reste qu'un civil.</p>
+            <p>Après les indices, tout le monde vote. Le vote dure tant que chacun n'a pas voté. Ensuite, on révèle les rôles et on passe à une nouvelle paire de mots : personne n'est éliminé.</p>
+            <p><strong>Les points :</strong> un civil qui vote pour un imposteur marque 2 points. Un imposteur que le groupe ne désigne pas marque 3 points. Mr White désigné peut encore marquer 3 points s'il devine le mot des civils. Le meilleur score à la dernière manche gagne.</p>
           </div>
         </details>
       </div>`;
@@ -304,7 +306,7 @@
     if (!mine) {
       const why = st.phase === "lobby"
         ? `<h2>On t'attend</h2><p class="sub">Connexion à la salle ${esc(room.code)} en cours.</p>`
-        : `<h2>Partie en cours</h2><p class="sub">Tu rejoindras automatiquement la salle ${esc(room.code)} à la prochaine partie.</p>`;
+        : `<h2>Partie en cours</h2><p class="sub">Connexion à la salle ${esc(room.code)}. Tu joueras dès la prochaine manche.</p>`;
       return `${offline}<div class="card">${why}<button class="btn block" data-act="leave">Quitter</button></div>`;
     }
     const view = { lobby: lobbyView, clues: cluesView, vote: voteView, reveal: revealView, guess: guessView, end: endView }[st.phase];
@@ -360,7 +362,8 @@
     const maxU = Math.max(1, Game.maxUndercovers(Math.max(st.players.length, Game.MIN_PLAYERS), s.mrWhite));
     const minU = s.mrWhite ? 0 : 1;
     const times = CLUE_TIMES.map((t) => `<button class="chip" data-time="${t}" aria-pressed="${s.clueTime === t}" ${dis}>${t === 0 ? "Illimité" : t >= 60 && t % 60 === 0 ? t / 60 + " min" : t + " s"}</button>`).join("");
-    const rounds = [1, 2, 3].map((n) => `<button class="chip" data-rounds="${n}" aria-pressed="${s.clueRounds === n}" ${dis}>${n}</button>`).join("");
+    const passes = [1, 2, 3, 4].map((n) => `<button class="chip" data-passes="${n}" aria-pressed="${s.clueRounds === n}" ${dis}>${n}</button>`).join("");
+    const manches = Game.ROUND_CHOICES.map((n) => `<button class="chip" data-manches="${n}" aria-pressed="${s.rounds === n}" ${dis}>${n}</button>`).join("");
     const allOn = s.categories.length === CATS.length;
     const cats = CATS.map((c) => `<button class="chip" data-cat="${c.id}" aria-pressed="${s.categories.includes(c.id)}" ${dis}>${esc(c.label)}<span class="count">${c.pairs.length}</span></button>`).join("");
     const pairCount = CATS.filter((c) => s.categories.includes(c.id)).reduce((n, c) => n + c.pairs.length, 0);
@@ -375,7 +378,7 @@
         </div>
         <div class="setting">
           <div class="setting-head only">
-            <div><strong>Mr White</strong><div class="small">Il n'a aucun mot. Éliminé, il peut gagner en devinant celui des civils.</div></div>
+            <div><strong>Mr White</strong><div class="small">Il n'a aucun mot. S'il est désigné, il peut encore marquer en devinant celui des civils.</div></div>
             ${host ? `<button class="switch" role="switch" aria-checked="${s.mrWhite}" data-act="mrwhite" aria-label="Mr White"></button>` : `<strong>${s.mrWhite ? "Oui" : "Non"}</strong>`}
           </div>
         </div>
@@ -384,8 +387,12 @@
           <div class="chips">${times}</div>
         </div>
         <div class="setting">
-          <div class="setting-head"><div><strong>Indices avant chaque vote</strong><div class="small">Nombre de passages par joueur.</div></div></div>
-          <div class="chips">${rounds}</div>
+          <div class="setting-head"><div><strong>Mots avant le vote</strong><div class="small">Nombre d'indices que chacun donne par manche.</div></div></div>
+          <div class="chips">${passes}</div>
+        </div>
+        <div class="setting">
+          <div class="setting-head"><div><strong>Nombre de manches</strong><div class="small">Une nouvelle paire de mots à chaque manche.</div></div></div>
+          <div class="chips">${manches}</div>
         </div>
         <div class="setting">
           <div class="setting-head">
@@ -394,40 +401,40 @@
           </div>
           <div class="chips">${cats}</div>
         </div>
-        <p class="small" style="margin:6px 0 0">Le vote n'a pas de limite de temps : il se termine quand tout le monde a voté.</p>
+        <p class="small" style="margin:6px 0 0">Le vote n'a pas de limite de temps. Points : civil qui vote juste +${Game.POINTS.civilFound}, imposteur non désigné +${Game.POINTS.impostorHidden}, Mr White qui devine le mot +${Game.POINTS.mrWhiteGuess}.</p>
       </div>`;
   }
 
   // ----- En jeu -----
+  function nameOf(st, id) {
+    const p = st.players.find((x) => x.id === id);
+    return p ? p.name : "Joueur parti";
+  }
+
   function topbar(st) {
-    const mine = st.players.find((p) => p.id === me.id);
-    const w = room.word && room.word.game === st.game ? room.word : null;
+    const playing = st.order.includes(me.id);
+    const w = room.word && room.word.deal === st.deal ? room.word : null;
     const label = !w ? "…" : w.mrWhite ? "Mr White" : w.word;
-    const chip = mine && st.phase !== "end"
+    const chip = playing && st.phase !== "reveal"
       ? `<button class="word-chip ${ui.revealWord ? "" : "hidden-word"}" data-act="toggleword" aria-label="Afficher ou masquer mon mot"><span>${ui.revealWord ? esc(label) : "Mon mot"}</span></button>`
       : "";
     return `
       <div class="topbar">
-        <div><div class="round">Manche ${st.round}</div><div class="theme">Thème : ${esc(st.category || "")}</div></div>
+        <div><div class="round">Manche ${st.round} sur ${st.settings.rounds}</div><div class="theme">Thème : ${esc(st.category || "")}</div></div>
         ${chip}
       </div>
-      ${mine && !mine.alive && st.phase !== "end" ? `<div class="banner">Tu es éliminé. Tu peux suivre la suite, sans indice ni vote.</div>` : ""}`;
-  }
-
-  function cluesOf(st, id) {
-    return st.clues.filter((c) => c.id === id);
+      ${playing ? "" : `<div class="banner">Tu joueras à partir de la prochaine manche. En attendant, regarde les autres.</div>`}`;
   }
 
   function clueChips(st, id) {
-    const list = cluesOf(st, id);
+    const list = st.clues.filter((c) => c.id === id);
     if (!list.length) return "";
-    return `<div class="clues">${list.map((c) => {
-      const old = c.round !== st.round;
-      return c.text == null ? `<span class="clue none${old ? " old" : ""}">pas d'indice</span>` : `<span class="clue${old ? " old" : ""}">${esc(c.text)}</span>`;
-    }).join("")}</div>`;
+    return `<div class="clues">${list.map((c) => c.text == null
+      ? `<span class="clue none">pas d'indice</span>`
+      : `<span class="clue">${esc(c.text)}</span>`).join("")}</div>`;
   }
 
-  function cluesView(st, mine) {
+  function cluesView(st) {
     const currentId = st.order[st.turn];
     const current = st.players.find((p) => p.id === currentId);
     const myTurn = currentId === me.id;
@@ -437,7 +444,7 @@
         <div class="speaker">
           ${avatar(current.avatar, "md")}
           <div class="grow">
-            <div class="small">${st.settings.clueRounds > 1 ? `Passage ${st.sub} sur ${st.settings.clueRounds}` : "Au tour de"}</div>
+            <div class="small">${st.settings.clueRounds > 1 ? `Indice ${st.sub} sur ${st.settings.clueRounds}` : "Au tour de"}</div>
             <div class="who">${myTurn ? "À toi de jouer" : esc(current.name)}</div>
           </div>
           ${timed ? `<div class="secs" id="secs"></div>` : ""}
@@ -460,24 +467,17 @@
         <div class="grow"><div class="pname">${esc(p.name)}${p.online ? "" : ` <span class="tag off">Hors ligne</span>`}</div>${clueChips(st, id)}</div>
       </li>`;
     }).join("");
-    const out = st.players.filter((p) => !p.alive);
     return `${topbar(st)}${head}
       <div class="card"><h3>Ordre de passage</h3><ul class="clue-list">${rows}</ul></div>
-      ${out.length ? eliminatedCard(out) : ""}`;
+      ${scoreboard(st, null)}`;
   }
 
-  function eliminatedCard(out) {
-    return `<div class="card flat"><h3>Éliminés</h3><ul class="players">${out.map((p) => `
-      <li>${avatar(p.avatar, "sm out")}<div class="grow pname">${esc(p.name)}</div><span class="tag ${p.role}">${ROLE_LABEL[p.role] || ""}</span></li>`).join("")}</ul></div>`;
-  }
-
-  function voteView(st, mine) {
-    const alive = st.players.filter((p) => p.alive);
-    const candidates = alive.filter((p) => !st.candidates || st.candidates.includes(p.id));
-    const votedCount = alive.filter((p) => st.voted[p.id]).length;
-    const canVote = mine.alive;
-    const myVote = room.myVote && room.myVote.game === st.game && room.myVote.round === st.round && room.myVote.tie === st.tieCount ? room.myVote.target : null;
-    const cards = candidates.map((p) => {
+  function voteView(st) {
+    const voters = st.order.map((id) => st.players.find((p) => p.id === id)).filter(Boolean);
+    const votedCount = voters.filter((p) => st.voted[p.id]).length;
+    const canVote = st.order.includes(me.id);
+    const myVote = room.myVote && room.myVote.deal === st.deal ? room.myVote.target : null;
+    const cards = voters.map((p) => {
       const self = p.id === me.id;
       return `<button class="vote-card" data-vote="${esc(p.id)}" aria-pressed="${myVote === p.id}" ${!canVote || self ? "disabled" : ""}>
         ${avatar(p.avatar, "md")}
@@ -485,50 +485,20 @@
         ${clueChips(st, p.id)}
       </button>`;
     }).join("");
-    const voters = alive.map((p) => `<div title="${esc(p.name)}" class="${st.voted[p.id] ? "" : "pending"}">${avatar(p.avatar, "sm")}</div>`).join("");
-    const title = st.candidates ? "Égalité : on départage" : "Qui est l'imposteur ?";
-    const hint = !canVote ? "Les vivants votent." : myVote ? "Ton vote est pris en compte. Tu peux encore changer d'avis." : "Touche le joueur que tu veux éliminer.";
+    const faces = voters.map((p) => `<div title="${esc(p.name)}" class="${st.voted[p.id] ? "" : "pending"}">${avatar(p.avatar, "sm")}</div>`).join("");
+    const hint = !canVote ? "Les joueurs de la manche votent." : myVote ? "Vote enregistré. Tu peux changer d'avis tant que tout le monde n'a pas voté." : "Touche le joueur que tu soupçonnes.";
     return `${topbar(st)}
-      <h2>${title}</h2>
+      <h2>Qui est l'imposteur ?</h2>
       <p class="sub">${hint}</p>
       <div class="vote-grid">${cards}</div>
       <div class="card mt">
         <div class="setting-head only">
-          <h3 style="margin:0">Ont voté</h3><strong>${votedCount} / ${alive.length}</strong>
+          <h3 style="margin:0">Ont voté</h3><strong>${votedCount} / ${voters.length}</strong>
         </div>
-        <div class="voters mt">${voters}</div>
+        <div class="voters mt">${faces}</div>
         <p class="small" style="margin:10px 0 0">Pas de chrono : le vote se termine quand tout le monde a voté.</p>
         ${room.isHost ? `<button class="link muted mt" data-act="closevote">${ui.voteConfirm ? "Confirmer : clore le vote maintenant" : "Clore le vote sans attendre"}</button>` : ""}
       </div>`;
-  }
-
-  function voteLines(st) {
-    const lv = st.lastVote;
-    if (!lv) return "";
-    const name = (id) => { const p = st.players.find((x) => x.id === id); return p ? esc(p.name) : "?"; };
-    const lines = Object.entries(lv.votes).map(([from, to]) => `<li><strong>${name(from)}</strong><span class="arrow">→</span>${name(to)}</li>`).join("");
-    return `<div class="card flat"><h3>Les votes</h3><ul class="vote-lines">${lines || "<li>Aucun vote.</li>"}</ul></div>`;
-  }
-
-  function revealView(st) {
-    const el = st.eliminated && st.players.find((p) => p.id === st.eliminated.id);
-    let body;
-    if (!el) {
-      body = `<div class="card reveal"><h2>Personne n'est éliminé</h2><p class="sub">Égalité deux fois de suite. On repart pour une manche.</p></div>`;
-    } else {
-      const guess = st.guess && st.guess.id === el.id && st.guess.text != null
-        ? `<p class="sub mt">Il a tenté « ${esc(st.guess.text)} ». Raté.</p>` : "";
-      body = `<div class="card reveal">
-        ${avatar(el.avatar, "lg out")}
-        <h2>${el.id === me.id ? "Tu es éliminé" : esc(el.name) + " est éliminé"}</h2>
-        <div class="stamp ${el.role}">${ROLE_LABEL[el.role]}</div>
-        ${guess}
-      </div>`;
-    }
-    const action = room.isHost
-      ? `<button class="btn primary block" data-act="next">Manche suivante</button>`
-      : `<div class="hint">L'hôte lance la manche suivante<span class="dots"></span></div>`;
-    return `${topbar(st)}${body}${voteLines(st)}<div class="dock"><div class="dock-inner">${action}</div></div>`;
   }
 
   function guessView(st) {
@@ -538,34 +508,104 @@
       <div class="card reveal">
         ${avatar(mw.avatar, "lg")}
         <h2>${mine ? "Démasqué !" : esc(mw.name) + " était Mr White"}</h2>
-        <p class="sub">${mine ? "Dernière chance : devine le mot des civils pour gagner." : "Il tente de deviner le mot des civils. S'il trouve, il gagne."}</p>
+        <p class="sub">${mine ? `Rattrape-toi : devine le mot des civils pour marquer ${Game.POINTS.mrWhiteGuess} points.` : `Il tente de deviner le mot des civils. S'il trouve, il marque ${Game.POINTS.mrWhiteGuess} points.`}</p>
         <div class="row" style="justify-content:center"><div class="secs" id="secs"></div></div>
         <div class="timer" id="timer"><i></i></div>
         ${mine ? `<form data-form="guess" class="stack mt">
           <input id="guess-input" class="field" maxlength="${Game.CLUE_MAX}" autocomplete="off" placeholder="Le mot des civils" enterkeyhint="send">
           <button class="btn primary block" type="submit">Valider</button>
         </form>` : ""}
-      </div>${voteLines(st)}`;
+      </div>`;
+  }
+
+  function revealView(st) {
+    const out = st.outcome;
+    const designated = out.designated.map((id) => nameOf(st, id));
+    const headline = !designated.length
+      ? "Personne n'a été désigné"
+      : out.impostorsFound ? "Imposteur démasqué" : "Les imposteurs s'en sortent";
+    const who = designated.length
+      ? `Le groupe a désigné ${designated.map(esc).join(" et ")}.`
+      : "Aucun vote cette manche.";
+    const guess = st.guess && st.guess.text != null
+      ? `<p class="sub">Mr White a tenté « ${esc(st.guess.text)} » : ${st.guess.correct ? "bien vu." : "raté."}</p>` : "";
+    const rows = st.order.map((id) => {
+      const p = st.players.find((x) => x.id === id);
+      const role = out.roles[id];
+      const target = out.votes[id];
+      const gain = out.gains[id] || 0;
+      const votesFor = out.tally[id] || 0;
+      return `<li>
+        ${avatar(p ? p.avatar : null, "sm")}
+        <div class="grow">
+          <div class="pname">${esc(nameOf(st, id))}</div>
+          <div class="small">${target ? "a voté " + esc(nameOf(st, target)) : "n'a pas voté"}${votesFor ? ` · ${votesFor} vote${votesFor > 1 ? "s" : ""} reçu${votesFor > 1 ? "s" : ""}` : ""}</div>
+        </div>
+        <span class="tag ${role}">${ROLE_LABEL[role]}</span>
+        <span class="gain ${gain ? "" : "zero"}">+${gain}</span>
+      </li>`;
+    }).join("");
+    const last = st.round >= st.settings.rounds;
+    const action = room.isHost
+      ? `<button class="btn primary block" data-act="next">${last ? "Voir le classement final" : "Manche suivante"}</button>
+         ${last ? "" : `<div class="hint"><button class="link muted" data-act="finish">${ui.finishConfirm ? "Confirmer : terminer maintenant" : "Terminer la partie ici"}</button></div>`}`
+      : `<div class="hint">L'hôte lance la ${last ? "fin de partie" : "manche suivante"}<span class="dots"></span></div>`;
+    return `
+      <div class="topbar"><div><div class="round">Manche ${st.round} sur ${st.settings.rounds}</div><div class="theme">Thème : ${esc(st.category || "")}</div></div></div>
+      <div class="card reveal">
+        <h2>${headline}</h2>
+        <p class="sub">${who}</p>
+        ${guess}
+        <div class="words mt">
+          <div><span class="small">Mot des civils</span><strong>${esc(out.words.civil)}</strong></div>
+          <div><span class="small">Mot des undercovers</span><strong>${esc(out.words.undercover)}</strong></div>
+        </div>
+      </div>
+      <div class="card"><h3>Points de la manche</h3><ul class="players">${rows}</ul></div>
+      ${scoreboard(st, out.gains)}
+      <div class="dock"><div class="dock-inner">${action}</div></div>`;
+  }
+
+  function ranking(st) {
+    return st.players
+      .map((p) => ({ p, score: st.scores[p.id] || 0 }))
+      .sort((a, b) => b.score - a.score || a.p.name.localeCompare(b.p.name));
+  }
+
+  function scoreboard(st, gains) {
+    const list = ranking(st);
+    let rank = 0, prev = null;
+    const rows = list.map(({ p, score }, i) => {
+      if (score !== prev) { rank = i + 1; prev = score; }
+      return `<li>
+        <span class="rank">${rank}</span>
+        ${avatar(p.avatar, "sm")}
+        <div class="grow pname">${esc(p.name)}${p.id === me.id ? " <span class='small'>(toi)</span>" : ""}</div>
+        ${gains && gains[p.id] ? `<span class="small">+${gains[p.id]}</span>` : ""}
+        <strong class="score">${score} pt${score > 1 ? "s" : ""}</strong>
+      </li>`;
+    }).join("");
+    return `<div class="card flat"><h3>Classement</h3><ul class="players scores">${rows}</ul></div>`;
   }
 
   function endView(st) {
-    const r = st.result;
-    const titles = { civils: "Les civils gagnent", imposteurs: "Les imposteurs gagnent", mrwhite: "Mr White gagne" };
-    const subs = { civils: "Tous les imposteurs ont été démasqués.", imposteurs: "Il ne reste qu'un civil, trop tard.", mrwhite: `Il a deviné le mot : « ${esc(st.guess && st.guess.text)} ».` };
-    const order = { undercover: 0, mrwhite: 1, civil: 2 };
-    const list = st.players.slice().sort((a, b) => order[a.role] - order[b.role]).map((p) => `
-      <li>${avatar(p.avatar, p.alive ? "" : "out")}<div class="grow"><div class="pname">${esc(p.name)}</div>${p.alive ? "" : `<div class="small">Éliminé</div>`}</div><span class="tag ${p.role}">${ROLE_LABEL[p.role] || ""}</span></li>`).join("");
+    const list = ranking(st);
+    const best = list.length ? list[0].score : 0;
+    const winners = list.filter((x) => x.score === best).map((x) => x.p);
+    const title = winners.length === 1 ? `${esc(winners[0].name)} gagne` : `Égalité entre ${winners.map((p) => esc(p.name)).join(", ")}`;
+    const podium = list.slice(0, 3).map(({ p, score }, i) => `
+      <div class="podium-step step-${i + 1}">
+        ${avatar(p.avatar, i === 0 ? "lg" : "md")}
+        <div class="pname">${esc(p.name)}</div>
+        <strong>${score} pt${score > 1 ? "s" : ""}</strong>
+      </div>`).join("");
     const action = room.isHost
       ? `<button class="btn primary block" data-act="replay">Rejouer avec la même salle</button>`
       : `<div class="hint">L'hôte relance une partie<span class="dots"></span></div>`;
     return `
-      <div class="card winner"><h2>${titles[r.winner]}</h2><p>${subs[r.winner]}</p></div>
-      <div class="words">
-        <div><span class="small">Mot des civils</span><strong>${esc(r.words.civil)}</strong></div>
-        <div><span class="small">Mot des undercovers</span><strong>${esc(r.words.undercover)}</strong></div>
-      </div>
-      <div class="card mt"><h3>Rôles · ${esc(r.category)}</h3><ul class="players">${list}</ul></div>
-      ${voteLines(st)}
+      <div class="card winner"><h2>${title}</h2><p>${st.round} manche${st.round > 1 ? "s" : ""} jouée${st.round > 1 ? "s" : ""}</p></div>
+      <div class="podium">${podium}</div>
+      ${scoreboard(st, null)}
       <div class="dock"><div class="dock-inner">${action}</div></div>`;
   }
 
@@ -577,7 +617,7 @@
       if (secs) secs.textContent = "";
       return;
     }
-    const total = room.state.phase === "guess" ? 60000 : room.state.settings.clueTime * 1000;
+    const total = room.state.phase === "guess" ? Game.GUESS_TIME : room.state.settings.clueTime * 1000;
     const left = Math.max(0, room.deadline - Date.now());
     if (bar) {
       bar.style.transform = `scaleX(${total ? left / total : 0})`;
@@ -587,17 +627,18 @@
   }
   setInterval(updateTimer, 200);
 
-  // ----- Carte du mot secret, au début de chaque partie -----
+  // ----- Carte du mot secret, à chaque nouvelle manche -----
   function maybeShowSecret() {
-    if (!room || !room.state || room.state.phase === "lobby" || room.state.phase === "end") return;
+    if (!room || !room.state || room.state.phase !== "clues") return;
     const st = room.state;
-    const mine = st.players.find((p) => p.id === me.id);
     const w = room.word;
-    if (!mine || !w || w.game !== st.game || ui.seenGame === st.game || $sheet.innerHTML) return;
-    ui.seenGame = st.game;
+    if (!st.order.includes(me.id) || !w || w.deal !== st.deal || ui.seenDeal === st.deal) return;
+    if ($sheet.innerHTML && !$sheet.querySelector(".secret-card")) return;
+    ui.seenDeal = st.deal;
+    ui.revealWord = false;
     const content = w.mrWhite
-      ? `<h3>Ton rôle</h3><div class="big">Mr White</div><p class="sub">Tu n'as pas de mot. Écoute les indices des autres et bluffe. Si on t'élimine, devine le mot des civils pour gagner.</p>`
-      : `<h3>Ton mot secret</h3><div class="big"><span class="redacted" id="redacted">${esc(w.word)}</span></div><p class="sub">Touche le bandeau pour le lire. Personne ne sait s'il est civil ou undercover, toi non plus.</p>`;
+      ? `<h3>Manche ${st.round} · ton rôle</h3><div class="big">Mr White</div><p class="sub">Tu n'as pas de mot. Écoute les indices des autres et bluffe. Si le groupe te désigne, devine le mot des civils pour marquer quand même.</p>`
+      : `<h3>Manche ${st.round} · ton mot secret</h3><div class="big"><span class="redacted" id="redacted">${esc(w.word)}</span></div><p class="sub">Touche le bandeau pour le lire. Personne ne sait s'il est civil ou undercover, toi non plus.</p>`;
     openSheet(`<div class="secret-card">${content}<button class="btn primary block mt" data-sheet="close">C'est noté</button></div>`);
     const red = document.getElementById("redacted");
     if (red) red.addEventListener("click", () => { red.style.color = "var(--paper)"; });
@@ -695,6 +736,7 @@
     const st = room && room.state;
     const act = t.dataset.act;
     if (act !== "closevote") ui.voteConfirm = false;
+    if (act !== "finish") ui.finishConfirm = false;
     if (act === "profile") return openProfile();
     if (act === "create") return createRoom();
     if (act === "home") { room = null; history.replaceState(null, "", location.pathname + location.search); return render(); }
@@ -718,10 +760,16 @@
       return send("closeVote");
     }
     if (act === "next") return send("next");
+    if (act === "finish") {
+      if (!ui.finishConfirm) { ui.finishConfirm = true; return render(); }
+      ui.finishConfirm = false;
+      return send("finish");
+    }
     if (act === "replay") return send("lobby");
     if (t.dataset.under) return changeSettings({ undercovers: st.settings.undercovers + Number(t.dataset.under) });
     if (t.dataset.time) return changeSettings({ clueTime: Number(t.dataset.time) });
-    if (t.dataset.rounds) return changeSettings({ clueRounds: Number(t.dataset.rounds) });
+    if (t.dataset.passes) return changeSettings({ clueRounds: Number(t.dataset.passes) });
+    if (t.dataset.manches) return changeSettings({ rounds: Number(t.dataset.manches) });
     if (t.dataset.cat) {
       const set = new Set(st.settings.categories);
       set.has(t.dataset.cat) ? set.delete(t.dataset.cat) : set.add(t.dataset.cat);
@@ -733,7 +781,7 @@
       return;
     }
     if (t.dataset.vote) {
-      room.myVote = { game: st.game, round: st.round, tie: st.tieCount, target: t.dataset.vote };
+      room.myVote = { deal: st.deal, target: t.dataset.vote };
       send("vote", { target: t.dataset.vote });
       return render();
     }
